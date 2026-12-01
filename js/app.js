@@ -30,7 +30,7 @@ function priceField(id,placeholder,inputId=''){
   const updatedAt=estimate?communityPriceUpdatedAt(estimate.updatedAt):'';
   const drifted=personal!=null&&estimate&&Math.abs(personal-estimate.medianPrice)/Math.max(personal,estimate.medianPrice)>=.2;
   return `<input ${inputId?`id="${esc(inputId)}"`:''} class="pin ${personal!=null?'set':estimate?'estimate':''}" data-pid="${esc(id)}" value="${p!=null?fmt(p):''}" placeholder="${esc(placeholder)}">
-    ${estimate?`<div class="price-meta note"><span>Mediană comunitară</span>: ${fmt(estimate.medianPrice)} · ${qn(estimate.reportCount)} <span>raportări (ultimele 30 zile)</span>${updatedAt?` · <span>${tx('Ultima actualizare')}</span>: ${esc(updatedAt)}`:''}</div>`:''}
+    ${estimate?`<div class="price-meta note"><span>${tx(estimate.isStale?'Ultima estimare comunitară validă':'Mediană comunitară')}</span>: ${fmt(estimate.medianPrice)} · ${qn(estimate.reportCount)} <span>raportări (ultimele 30 zile)</span>${updatedAt?` · <span>${tx('Ultima actualizare')}</span>: ${esc(updatedAt)}`:''}${estimate.isStale?` · <span>${tx('Estimare veche')}</span>`:''}</div>`:''}
     ${drifted?`<div class="price-diff"><span>Prețul salvat diferă mult de mediană.</span><button class="btn sm" data-price-update="${esc(id)}" data-price-value="${estimate.medianPrice}">Actualizează la mediană</button></div>`:''}`
 }
 function syncSavedPrice(id,price){

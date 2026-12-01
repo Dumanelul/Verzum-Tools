@@ -1,11 +1,14 @@
 const COMMUNITY_PRICE_REPORTER_KEY = 'dt_community_reporter';
 const COMMUNITY_PRICE_SHARING_KEY = 'dt_community_price_sharing_disabled';
+const COMMUNITY_PRICE_CACHE_KEY = 'dt_community_price_estimates';
+const COMMUNITY_PRICE_CACHE_MAX_AGE_MS = 90 * 24 * 60 * 60 * 1000;
 const COMMUNITY_PRICE_MAX = Number.MAX_SAFE_INTEGER;
 const COMMUNITY_PRICE_STATUS_LABELS = {
   'not-configured': 'Estimările comunității nu sunt configurate. Vezi ghidul de configurare Supabase.',
   'local-only': 'Partajarea a fost dezactivată pe acest dispozitiv, dar rapoartele de pe server nu au putut fi șterse.',
   loading: 'Se încarcă estimările comunității…',
   ready: 'Estimările comunității au fost actualizate.',
+  cached: 'Estimări comunității salvate local, pot să fie mai vechi decât ultimul calcul.',
   sharing: 'Se partajează anonim prețurile salvate…',
   shared: 'Prețurile salvate au fost partajate anonim.',
   removing: 'Se șterg rapoartele anonime de preț…',
@@ -18,6 +21,46 @@ const communityPriceState = {
   prices: Object.create(null)
 };
 let communityPriceLastRefresh = 0;
+
+function loadCachedCommunityPrices() {
+  try {
+    const cached = JSON.parse(localStorage.getItem(COMMUNITY_PRICE_CACHE_KEY) || '{}');
+    if (!cached || typeof cached !== 'object') return;
+    const nextPrices = Object.create(null);
+    Object.entries(cached).forEach(([materialId, estimate]) => {
+      if (!estimate || typeof estimate !== 'object') return;
+      const age = Date.now() - new Date(estimate.updatedAt).getTime();
+      if (!Number.isFinite(age) || age < 0 || age > COMMUNITY_PRICE_CACHE_MAX_AGE_MS) return;
+      const medianPrice = Number(estimate.medianPrice);
+      const reportCount = Number(estimate.reportCount);
+      if (!Number.isSafeInteger(medianPrice) || medianPrice < 0 ||
+          !Number.isSafeInteger(reportCount) || reportCount < 1) return;
+      nextPrices[materialId] = {
+        medianPrice,
+        reportCount,
+        updatedAt: estimate.updatedAt,
+        isStale: true
+      };
+    });
+    communityPriceState.prices = nextPrices;
+  } catch (_) {}
+}
+
+function saveCachedCommunityPrices(prices) {
+  try {
+    const cached = {};
+    Object.entries(prices).forEach(([materialId, estimate]) => {
+      if (estimate) {
+        cached[materialId] = {
+          medianPrice: estimate.medianPrice,
+          reportCount: estimate.reportCount,
+          updatedAt: estimate.updatedAt
+        };
+      }
+    });
+    localStorage.setItem(COMMUNITY_PRICE_CACHE_KEY, JSON.stringify(cached));
+  } catch (_) {}
+}
 
 function communityConfig() {
   const config = window.COMMUNITY_PRICE_CONFIG || {};
@@ -77,6 +120,7 @@ window.communityPricesConfigured = () => communityConfig() !== null;
 window.communityPriceSharingEnabled = communitySharingEnabled;
 window.communityPriceStatus = () => communityPriceState.status;
 window.communityPriceStatusText = () => COMMUNITY_PRICE_STATUS_LABELS[communityPriceState.status] || communityPriceState.status;
+loadCachedCommunityPrices();
 
 window.refreshCommunityPrices = async function() {
   if (!communityConfig()) {
@@ -96,9 +140,13 @@ window.refreshCommunityPrices = async function() {
         nextPrices[row.material_id] = {
           medianPrice,
           reportCount,
-          updatedAt: row.updated_at
+          updatedAt: row.updated_at,
+          isStale: row.is_stale === true
         };
       }
+    });
+    Object.entries(communityPriceState.prices).forEach(([materialId, cached]) => {
+      if (!nextPrices[materialId]) nextPrices[materialId] = Object.assign({}, cached, {isStale: true});
     });
     const currentPrices = communityPriceState.prices;
     const currentIds = Object.keys(currentPrices);
@@ -108,11 +156,13 @@ window.refreshCommunityPrices = async function() {
         currentPrices[id].medianPrice !== nextPrices[id].medianPrice ||
         currentPrices[id].reportCount !== nextPrices[id].reportCount);
     communityPriceState.prices = nextPrices;
-    setCommunityStatus('ready');
+    saveCachedCommunityPrices(nextPrices);
+    setCommunityStatus(Object.values(nextPrices).some(estimate => estimate.isStale) ? 'cached' : 'ready');
     communityPriceLastRefresh = Date.now();
     if (estimatesChanged && window.onCommunityPricesUpdated) window.onCommunityPricesUpdated();
   } catch (error) {
-    communityResponseError();
+    if (Object.keys(communityPriceState.prices).length) setCommunityStatus('cached');
+    else communityResponseError();
     throw error;
   }
 };
