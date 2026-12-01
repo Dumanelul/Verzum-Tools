@@ -154,7 +154,9 @@ window.refreshCommunityPrices = async function() {
     const estimatesChanged = currentIds.length !== nextIds.length ||
       nextIds.some(id => !currentPrices[id] ||
         currentPrices[id].medianPrice !== nextPrices[id].medianPrice ||
-        currentPrices[id].reportCount !== nextPrices[id].reportCount);
+        currentPrices[id].reportCount !== nextPrices[id].reportCount ||
+        currentPrices[id].updatedAt !== nextPrices[id].updatedAt ||
+        currentPrices[id].isStale !== nextPrices[id].isStale);
     communityPriceState.prices = nextPrices;
     saveCachedCommunityPrices(nextPrices);
     setCommunityStatus(Object.values(nextPrices).some(estimate => estimate.isStale) ? 'cached' : 'ready');
