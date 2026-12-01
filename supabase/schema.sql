@@ -14,12 +14,25 @@ create index if not exists community_price_reports_updated_at_idx
 alter table public.community_price_reports enable row level security;
 revoke all on table public.community_price_reports from public, anon, authenticated;
 
+create table if not exists public.community_price_estimate_snapshots (
+  material_id text primary key
+    constraint community_price_estimate_snapshots_material_id_format
+    check (material_id ~ '^[A-Za-z0-9_-]{1,32}$'),
+  median_price bigint not null check (median_price between 0 and 9007199254740991),
+  report_count bigint not null check (report_count >= 5),
+  updated_at timestamptz not null default now()
+);
+
+alter table public.community_price_estimate_snapshots enable row level security;
+revoke all on table public.community_price_estimate_snapshots from public, anon, authenticated;
+
 create or replace function public.community_price_estimates()
 returns table (
   material_id text,
   median_price bigint,
   report_count bigint,
-  updated_at timestamptz
+  updated_at timestamptz,
+  is_stale boolean
 )
 language sql
 stable
@@ -44,14 +57,34 @@ as $function$
     join medians using (material_id)
     where abs(reports.price::numeric - medians.median_price) <= medians.median_price * 0.20
   )
-  select
+  current_estimates as (
+    select
     reports.material_id,
     percentile_cont(0.5) within group (order by reports.price)::bigint,
     count(*)::bigint,
-    max(reports.updated_at)
+    max(reports.updated_at),
+    false
   from consensus_reports as reports
-  group by reports.material_id
-  having count(*) >= 5;
+    group by reports.material_id
+    having count(*) >= 5
+  ),
+  snapshot_estimates as (
+    select snapshots.material_id,
+      snapshots.median_price,
+      snapshots.report_count,
+      snapshots.updated_at,
+      true
+    from public.community_price_estimate_snapshots as snapshots
+    where snapshots.updated_at >= now() - interval '90 days'
+      and not exists (
+        select 1
+        from current_estimates as estimates
+        where estimates.material_id = snapshots.material_id
+      )
+  )
+  select * from current_estimates
+  union all
+  select * from snapshot_estimates;
 $function$;
 
 create or replace function public.submit_community_price_reports(
@@ -115,8 +148,55 @@ begin
     values (p_reporter_id, v_material_id, v_report_price, now())
     on conflict (reporter_id, material_id) do update
       set price = excluded.price,
-          updated_at = excluded.updated_at;
+          updated_at = case
+            when public.community_price_reports.price is distinct from excluded.price
+              then excluded.updated_at
+            else public.community_price_reports.updated_at
+          end;
   end loop;
+
+  insert into public.community_price_estimate_snapshots (
+    material_id,
+    median_price,
+    report_count,
+    updated_at
+  )
+  with recent_reports as (
+    select reports.material_id, reports.price, reports.updated_at
+    from public.community_price_reports as reports
+    where reports.updated_at >= now() - interval '30 days'
+  ),
+  medians as (
+    select reports.material_id,
+      percentile_cont(0.5) within group (order by reports.price)::numeric as median_price
+    from recent_reports as reports
+    group by reports.material_id
+  ),
+  consensus_reports as (
+    select reports.material_id, reports.price, reports.updated_at
+    from recent_reports as reports
+    join medians using (material_id)
+    where abs(reports.price::numeric - medians.median_price) <= medians.median_price * 0.20
+  ),
+  valid_estimates as (
+    select reports.material_id,
+      percentile_cont(0.5) within group (order by reports.price)::bigint as median_price,
+      count(*)::bigint as report_count,
+      max(reports.updated_at) as updated_at
+    from consensus_reports as reports
+    group by reports.material_id
+    having count(*) >= 5
+  )
+  select
+    valid_estimates.material_id,
+    valid_estimates.median_price,
+    valid_estimates.report_count,
+    valid_estimates.updated_at
+  from valid_estimates
+  on conflict (material_id) do update
+    set median_price = excluded.median_price,
+        report_count = excluded.report_count,
+        updated_at = excluded.updated_at;
 end;
 $function$;
 
