@@ -20,14 +20,36 @@ const pc=p=>p>=100?'p100':p>=70?'p70':p>=50?'p50':'plow';
 const $=id=>document.getElementById(id);
 function toast(t){const e=$('toast');e.textContent=t;e.classList.add('show');clearTimeout(e._t);e._t=setTimeout(()=>e.classList.remove('show'),1700)}
 function addM(o,list,mult=1){list.forEach(([id,q])=>o[id]=(o[id]||0)+q*mult);return o}
-function mv(m){let v=0,miss=0;for(const id in m){const p=PRICES[id];if(p==null)miss++;else v+=p*m[id]}return {v,miss}}
+function priceFor(id){if(PRICES[id]!=null)return PRICES[id];const estimate=window.communityPriceFor(id);return estimate?estimate.medianPrice:null}
+function priceField(id,placeholder,inputId=''){
+  const personal=PRICES[id],estimate=window.communityPriceFor(id),p=personal!=null?personal:estimate?estimate.medianPrice:null;
+  const drifted=personal!=null&&estimate&&Math.abs(personal-estimate.medianPrice)/Math.max(personal,estimate.medianPrice)>=.5;
+  return `<input ${inputId?`id="${esc(inputId)}"`:''} class="pin ${personal!=null?'set':estimate?'estimate':''}" data-pid="${esc(id)}" value="${p!=null?fmt(p):''}" placeholder="${esc(placeholder)}">
+    ${estimate?`<div class="price-meta note"><span>Mediană comunitară</span>: ${fmt(estimate.medianPrice)} · ${qn(estimate.reportCount)} <span>raportări (ultimele 30 zile)</span></div>`:''}
+    ${drifted?`<div class="price-diff"><span>Prețul salvat diferă mult de mediană.</span><button class="btn sm" data-price-update="${esc(id)}" data-price-value="${estimate.medianPrice}">Actualizează la mediană</button></div>`:''}`
+}
+function syncSavedPrice(id,price){
+  if(!window.communityPriceSharingEnabled())return;
+  window.syncCommunityPrices([[id,price]]).then(()=>window.refreshCommunityPrices()).catch(error=>{
+    console.error('Could not share community price report.',error);
+    toast('Preț salvat local; raportarea comunității a eșuat');
+  });
+}
+function syncAllSavedPrices(){
+  if(!window.communityPriceSharingEnabled())return;
+  window.syncCommunityPrices(Object.entries(PRICES)).then(()=>window.refreshCommunityPrices()).catch(error=>{
+    console.error('Could not share saved community price reports.',error);
+    toast('Prețurile au fost importate local; raportarea comunității a eșuat');
+  });
+}
+function mv(m){let v=0,miss=0;for(const id in m){const p=priceFor(id);if(p==null)miss++;else v+=p*m[id]}return {v,miss}}
 function matIcons(list){return `<div class="mats">${list.map(([id,q])=>`<div class="mi" data-tt="<span data-nt>${esc(N(id))}</span> ×${q}">${img(id)}${q>1?`<span>${q}</span>`:''}</div>`).join('')||'<span class="note" style="margin:0">doar yang</span>'}</div>`}
 function matTable(m){
-  const ids=Object.keys(m).sort((a,b)=>(PRICES[b]||0)*m[b]-(PRICES[a]||0)*m[a]||m[b]-m[a]);
+  const ids=Object.keys(m).sort((a,b)=>(priceFor(b)||0)*m[b]-(priceFor(a)||0)*m[a]||m[b]-m[a]);
   if(!ids.length)return '<p class="note">Nu sunt necesare materiale.</p>';
   let h='<div class="tw"><table><tr><th>Material</th><th class="n">Cant.</th><th class="n">Preț/buc</th><th class="n">Total</th></tr>',t=0;
-  ids.forEach(id=>{const p=PRICES[id],v=p!=null?p*m[id]:null;if(v)t+=v;
-    h+=`<tr><td><div class="mrow"><div class="mi">${img(id)}</div><span data-nt>${esc(N(id))}</span></div></td><td class="n lv">${qn(m[id])}</td><td class="n"><input class="pin ${p!=null?'set':''}" data-pid="${id}" value="${p!=null?fmt(p):''}" placeholder="preț"></td><td class="n">${v!=null?fmt(v):'<span class="miss">fără preț</span>'}</td></tr>`});
+  ids.forEach(id=>{const p=priceFor(id),v=p!=null?p*m[id]:null;if(v)t+=v;
+    h+=`<tr><td><div class="mrow"><div class="mi">${img(id)}</div><span data-nt>${esc(N(id))}</span></div></td><td class="n lv">${qn(m[id])}</td><td class="n">${priceField(id,'preț')}</td><td class="n">${v!=null?fmt(v):'<span class="miss">fără preț</span>'}</td></tr>`});
   return h+`<tr class="tot"><td colspan="3">Total materiale</td><td class="n">${fmt(t)}</td></tr></table></div>`}
 function kpis(y,m,extra){const M=mv(m);return `<div class="kpis${extra?'':' k3'}">
   <div class="kpi"><div class="k">Yang</div><div class="v g">${fmt(y)}</div><div class="h">${full(y)}</div></div>
@@ -78,18 +100,18 @@ function rCraft(){
 
 /* ============ GAYA ============ */
 function rGaya(){
-  const G=SYS.gaya,[a,b]=G.mats;const pa=PRICES[a[0]],pb=PRICES[b[0]];
+  const G=SYS.gaya,[a,b]=G.mats;const pa=priceFor(a[0]),pb=priceFor(b[0]);
   const per=G.yang+(pa||0)*a[1]+(pb||0)*b[1];const ok=pa!=null&&pb!=null;const n=Math.max(1,S.gq|0);
   const m=addM({},G.mats,n);
   const shopT=(list,ttl,k,note='')=>{let h=`<div class="panel" data-k="${k}" data-w="6"><div class="ph">${ttl}</div><div class="tw"><table><tr><th>Obiect</th><th class="n">Gaya</th><th class="n">Cost în yang</th><th class="n">Preț piață</th><th class="n">Profit</th></tr>`;
-    list.forEach(([id,q,g])=>{const c=g*per,p=PRICES[id];const pr=p!=null?p*q-c:null;
-      h+=`<tr><td><div class="mrow"><div class="mi">${img(id)}${q>1?`<span>${q}</span>`:''}</div><span data-nt>${esc(N(id))}</span>${q>1?` <span class="note" style="margin:0">x${q}</span>`:''}</div></td><td class="n lv">${g}</td><td class="n">${fmt(c)}</td><td class="n"><input class="pin ${p!=null?'set':''}" data-pid="${id}" value="${p!=null?fmt(p):''}" placeholder="/buc"></td><td class="n">${pr==null?'–':`<span class="badge ${pr<0?'r':''}">${pr>=0?'+':''}${fmt(pr)}</span>`}</td></tr>`});
+    list.forEach(([id,q,g])=>{const c=g*per,p=priceFor(id);const pr=p!=null?p*q-c:null;
+      h+=`<tr><td><div class="mrow"><div class="mi">${img(id)}${q>1?`<span>${q}</span>`:''}</div><span data-nt>${esc(N(id))}</span>${q>1?` <span class="note" style="margin:0">x${q}</span>`:''}</div></td><td class="n lv">${g}</td><td class="n">${fmt(c)}</td><td class="n">${priceField(id,'/buc')}</td><td class="n">${pr==null?'–':`<span class="badge ${pr<0?'r':''}">${pr>=0?'+':''}${fmt(pr)}</span>`}</td></tr>`});
     return h+'</table></div>'+note+'</div>'};
   mount('gaya',`<div class="hero"><div class="kick">Piața Gaya</div><h1>Calculator Gaya</h1><p>1 Gaya = ${a[1]} × ${esc(N(a[0]))} + ${b[1]} × ${esc(N(b[0]))} + ${fmt(G.yang)} yang. Completează prețurile celor două materiale ca să vezi cât te costă un Gaya și ce merită cumpărat din magazin.</p></div>
   <div class="g2 mb"><div class="panel" data-k="make" data-w="7"><div class="ph">${UI.gaya?`<img src="${UI.gaya}" style="width:22px">`:''}Fabricare Gaya</div>
    <div class="ctl" style="margin-top:0"><label>Câți Gaya vrei<input class="inp" style="min-width:140px" type="number" min="1" id="gq" value="${n}"></label>
-   <label>Preț ${esc(N(a[0]))}<input class="pin ${pa!=null?'set':''}" data-pid="${a[0]}" value="${pa!=null?fmt(pa):''}" placeholder="preț"></label>
-   <label>Preț ${esc(N(b[0]))}<input class="pin ${pb!=null?'set':''}" data-pid="${b[0]}" value="${pb!=null?fmt(pb):''}" placeholder="preț"></label>
+   <div class="price-control"><label for="gayaPriceA">Preț ${esc(N(a[0]))}</label>${priceField(a[0],'preț','gayaPriceA')}</div>
+   <div class="price-control"><label for="gayaPriceB">Preț ${esc(N(b[0]))}</label>${priceField(b[0],'preț','gayaPriceB')}</div>
    <span style="flex:1"></span><button class="btn" data-add="gaya">+ Planificator</button></div>
    <div class="kpis"><div class="kpi"><div class="k">Cost / 1 Gaya</div><div class="v g">${fmt(per)}</div><div class="h">${ok?full(per)+' yang':'<span class="miss">completează prețurile</span>'}</div></div>
    <div class="kpi"><div class="k">Yang NPC total</div><div class="v">${fmt(G.yang*n)}</div><div class="h">${n} × ${fmt(G.yang)}</div></div>
@@ -197,9 +219,11 @@ function priceGroups(){
   return [['Upgrade iteme',[...up]],['Pet, mount & costume',only(pm,[up])],['Gaya',only(gy,[up,pm])]]}
 function rPrices(){
   let h='<tr><th>Material</th><th class="n">Preț / buc</th></tr>';
-  priceGroups().forEach(([g,ids])=>{h+=`<tr class="grp"><th colspan="2">${g}</th></tr>`;ids.sort((a,b)=>(NAMES[a]||'').localeCompare(NAMES[b]||'')).forEach(id=>{const p=PRICES[id];
-    h+=`<tr><td><div class="mrow"><div class="mi">${img(id)}</div><span data-nt>${esc(N(id))}</span></div></td><td class="n"><input class="pin ${p!=null?'set':''}" data-pid="${id}" value="${p!=null?fmt(p):''}" placeholder="ex: 500k"></td></tr>`})});
-  $('ptab').innerHTML=h;$('pjson').value=JSON.stringify(Object.fromEntries(Object.entries(PRICES).map(([k,v])=>[NAMES[k]||k,v])))}
+  priceGroups().forEach(([g,ids])=>{h+=`<tr class="grp"><th colspan="2">${g}</th></tr>`;ids.sort((a,b)=>(NAMES[a]||'').localeCompare(NAMES[b]||'')).forEach(id=>{
+    h+=`<tr><td><div class="mrow"><div class="mi">${img(id)}</div><span data-nt>${esc(N(id))}</span></div></td><td class="n">${priceField(id,'ex: 500k')}</td></tr>`})});
+  $('ptab').innerHTML=h;$('pjson').value=JSON.stringify(Object.fromEntries(Object.entries(PRICES).map(([k,v])=>[NAMES[k]||k,v])));
+  const share=$('communityShare');share.checked=!window.communityPriceSharingEnabled();share.disabled=false;
+  $('communityStatus').textContent=window.communityPriceStatusText()}
 
 /* ============ ROUTER ============ */
 let PLANM={};
@@ -208,13 +232,27 @@ const cur=()=>{let v=(location.hash||'#crafting').slice(1);return VIEWS[v]?v:'cr
 function route(){const v=cur();setTimeout(schedPack,0);document.querySelectorAll('.view').forEach(e=>e.classList.toggle('on',e.id==='v-'+v));
   document.querySelectorAll('#nav a').forEach(a=>a.classList.toggle('on',a.dataset.v===v));VIEWS[v]();$('pct').textContent=PLAN.length}
 function rerender(){const v=cur();if(v==='crafting')rCraft();else VIEWS[v]()}
+let communityPriceRenderPending=false;
+window.onCommunityPricesUpdated=()=>{
+  const active=document.activeElement;
+  if(active&&active.matches('input,textarea,select')){communityPriceRenderPending=true;return}
+  communityPriceRenderPending=false;rerender()
+};
 window.addEventListener('hashchange',()=>{route();scrollTo(0,0)});
+document.addEventListener('focusout',e=>{
+  if(!communityPriceRenderPending||!e.target.matches('input,textarea,select'))return;
+  setTimeout(()=>{
+    const active=document.activeElement;
+    if(communityPriceRenderPending&&(!active||!active.matches('input,textarea,select')))window.onCommunityPricesUpdated()
+  },0)
+});
 
 /* ============ EVENTS ============ */
-document.addEventListener('click',e=>{const t=e.target.closest('[data-cls],[data-cat],[data-id],[data-f],[data-all],[data-add],[data-del],[data-pf],[data-sk],[data-cos],[data-cosall],#planClr,#planCopy,#pcopy,#pimp,#pclr');if(!t)return;const d=t.dataset;
+document.addEventListener('click',e=>{const t=e.target.closest('[data-cls],[data-cat],[data-id],[data-f],[data-all],[data-add],[data-del],[data-pf],[data-sk],[data-cos],[data-cosall],[data-price-update],#planClr,#planCopy,#pcopy,#pimp,#pclr');if(!t)return;const d=t.dataset;
   if(d.cls){S.cls=d.cls;rFilters();rTiles()}
   else if(d.cat){S.cat=d.cat;rFilters();rTiles()}
   else if(d.id){const it=BYID[d.id];if(S.sel!==it.id){S.sel=it.id;S.from=0;S.to=it.max;S.evo=false;S.evoOnly=false;S.fails={}}rTiles();rCraft();if(innerWidth<900){const c=document.querySelector('#v-crafting .cell[data-k=calc]');c&&c.scrollIntoView({behavior:'smooth'})}}
+  else if(d.priceUpdate!=null){const p=Number(d.priceValue);if(!Number.isSafeInteger(p)||p<0){toast('Preț invalid');return}PRICES[d.priceUpdate]=p;save('dt_prices',PRICES);rerender();syncSavedPrice(d.priceUpdate,p)}
   else if(d.f!=null){S.fails[d.f]=+d.fv;rCraft()}
   else if(d.all!=null){const it=BYID[S.sel];cSteps(it).forEach(r=>S.fails[r.idx]=+d.all);rCraft()}
   else if(d.pf!=null){S.pf[d.pf]=+d.fv;rPet()}
@@ -226,8 +264,8 @@ document.addEventListener('click',e=>{const t=e.target.closest('[data-cls],[data
   else if(t.id==='planClr'){PLAN=[];save('dt_plan',PLAN);rPlan()}
   else if(t.id==='planCopy'){const m=PLANM||{};copy(Object.keys(m).map(id=>`${N(id)}: ${qn(m[id])}`).join('\n'))}
   else if(t.id==='pcopy')copy($('pjson').value);
-  else if(t.id==='pimp'){try{const o=JSON.parse($('pjson').value),bn={};for(const k in NAMES)bn[NAMES[k]]=k;let n=0;for(const k in o){const id=NAMES[k]?k:bn[k],v=typeof o[k]==='number'?o[k]:parseY(o[k]);if(id&&v!=null){PRICES[id]=v;n++}}save('dt_prices',PRICES);rPrices();toast(n+' prețuri importate')}catch(_){toast('Text invalid')}}
-  else if(t.id==='pclr'){PRICES={};save('dt_prices',PRICES);rPrices();toast('Prețuri șterse')}
+  else if(t.id==='pimp'){try{const o=JSON.parse($('pjson').value),bn={};for(const k in NAMES)bn[NAMES[k]]=k;let n=0;for(const k in o){const id=NAMES[k]?k:bn[k],v=typeof o[k]==='number'?o[k]:parseY(o[k]);if(id&&v!=null){PRICES[id]=v;n++}}save('dt_prices',PRICES);rPrices();toast(n+' prețuri importate');syncAllSavedPrices()}catch(_){toast('Text invalid')}}
+  else if(t.id==='pclr'){PRICES={};save('dt_prices',PRICES);rPrices();toast('Prețuri șterse');window.clearCommunityPriceReports().then(()=>window.refreshCommunityPrices()).catch(error=>{console.error('Could not remove cleared community price reports.',error);toast('Prețurile locale au fost șterse; rapoartele comunității nu au putut fi eliminate')})}
   ss()});
 function copy(t){const f=()=>{const a=document.createElement('textarea');a.value=t;document.body.appendChild(a);a.select();try{document.execCommand('copy');toast('Copiat!')}catch(_){toast('Copiază manual')}a.remove()};
   if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(t).then(()=>toast('Copiat!'),f);else f()}
@@ -235,11 +273,24 @@ document.addEventListener('input',e=>{const t=e.target;
   if(t.id==='q'){S.q=t.value;rTiles()}
   else if(t.dataset.fi!=null&&t.value!==''){S.fails[t.dataset.fi]=Math.max(0,parseInt(t.value)||0);const k=t.dataset.fi;rCraft();const n=document.querySelector(`[data-fi="${k}"]`);if(n){n.focus();try{n.setSelectionRange(9,9)}catch(_){}}ss()}});
 document.addEventListener('change',e=>{const t=e.target,d=t.dataset,v=+t.value;
+  if(t.id==='communityShare'){
+    const enabled=!t.checked;t.disabled=true;
+    window.setCommunityPriceSharing(enabled).then(()=>{
+      t.checked=!window.communityPriceSharingEnabled();t.disabled=false;
+      if(enabled&&window.communityPricesConfigured())return window.refreshCommunityPrices().then(rerender);
+      rerender()
+    }).catch(error=>{
+      console.error('Could not update community price sharing preference.',error);
+      t.checked=!window.communityPriceSharingEnabled();t.disabled=false;
+      $('communityStatus').textContent=window.communityPriceStatusText();
+    });
+    return
+  }
   const map={cFrom:()=>{S.from=v;if(S.to<=v)S.to=v+1},cTo:()=>S.to=v,cEvo:()=>S.evo=t.checked,cEvoOnly:()=>S.evoOnly=t.checked,gq:()=>S.gq=Math.max(1,v|0),pa:()=>S.pa=v,pb:()=>S.pb=v,pta:()=>S.pta=v,ptb:()=>S.ptb=v,ma:()=>S.ma=v,mb:()=>S.mb=v};
   if(map[t.id]){map[t.id]();rerender();ss()}
   else if(d.sa){if(d.sa==='pet'){S.psa=v;if(S.psb<=v)S.psb=v+1}else{S.msa=v;if(S.msb<=v)S.msb=v+1}rerender();ss()}
   else if(d.sb){if(d.sb==='pet')S.psb=v;else S.msb=v;rerender();ss()}
-  else if(d.pid){const raw=t.value;const p=parseY(raw);if(raw.trim()==='')delete PRICES[d.pid];else if(p==null){toast('Preț invalid');return}else PRICES[d.pid]=p;save('dt_prices',PRICES);toast('Preț salvat');rerender()}});
+  else if(d.pid){const raw=t.value;const p=parseY(raw);if(raw.trim()===''){delete PRICES[d.pid];syncSavedPrice(d.pid,null)}else if(p==null){toast('Preț invalid');return}else{PRICES[d.pid]=p;syncSavedPrice(d.pid,p)}save('dt_prices',PRICES);toast('Preț salvat');rerender()}});
 document.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.dataset&&e.target.dataset.pid)e.target.blur()});
 /* tooltip */
 const tip=$('tip');document.addEventListener('mouseover',e=>{const t=e.target.closest('[data-tt]');if(!t){tip.style.display='none';return}tip.innerHTML=t.dataset.tt;tip.style.display='block'});
