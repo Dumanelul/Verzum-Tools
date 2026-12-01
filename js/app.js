@@ -21,11 +21,16 @@ const $=id=>document.getElementById(id);
 function toast(t){const e=$('toast');e.textContent=t;e.classList.add('show');clearTimeout(e._t);e._t=setTimeout(()=>e.classList.remove('show'),1700)}
 function addM(o,list,mult=1){list.forEach(([id,q])=>o[id]=(o[id]||0)+q*mult);return o}
 function priceFor(id){if(PRICES[id]!=null)return PRICES[id];const estimate=window.communityPriceFor(id);return estimate?estimate.medianPrice:null}
+function communityPriceUpdatedAt(value){
+  const date=new Date(value);
+  return Number.isNaN(date.getTime())?'':new Intl.DateTimeFormat(LOC,{dateStyle:'medium',timeStyle:'short'}).format(date)
+}
 function priceField(id,placeholder,inputId=''){
   const personal=PRICES[id],estimate=window.communityPriceFor(id),p=personal!=null?personal:estimate?estimate.medianPrice:null;
+  const updatedAt=estimate?communityPriceUpdatedAt(estimate.updatedAt):'';
   const drifted=personal!=null&&estimate&&Math.abs(personal-estimate.medianPrice)/Math.max(personal,estimate.medianPrice)>=.5;
   return `<input ${inputId?`id="${esc(inputId)}"`:''} class="pin ${personal!=null?'set':estimate?'estimate':''}" data-pid="${esc(id)}" value="${p!=null?fmt(p):''}" placeholder="${esc(placeholder)}">
-    ${estimate?`<div class="price-meta note"><span>Mediană comunitară</span>: ${fmt(estimate.medianPrice)} · ${qn(estimate.reportCount)} <span>raportări (ultimele 30 zile)</span></div>`:''}
+    ${estimate?`<div class="price-meta note"><span>Mediană comunitară</span>: ${fmt(estimate.medianPrice)} · ${qn(estimate.reportCount)} <span>raportări (ultimele 30 zile)</span>${updatedAt?` · <span>${tx('Ultima actualizare')}</span>: ${esc(updatedAt)}`:''}</div>`:''}
     ${drifted?`<div class="price-diff"><span>Prețul salvat diferă mult de mediană.</span><button class="btn sm" data-price-update="${esc(id)}" data-price-value="${estimate.medianPrice}">Actualizează la mediană</button></div>`:''}`
 }
 function syncSavedPrice(id,price){
