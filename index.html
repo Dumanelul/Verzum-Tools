@@ -313,7 +313,7 @@ function load(k,d){try{const v=localStorage.getItem(k);return v?JSON.parse(v):d}
 function save(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}
 let PRICES=load('dt_prices',load('vz_prices',{}));
 let PLAN=load('dt_plan',[]);
-const S=Object.assign({cls:'all',cat:'all',q:'',sel:null,from:0,to:9,evo:false,fails:{},
+const S=Object.assign({cls:'all',cat:'all',q:'',sel:null,from:0,to:9,evo:false,evoOnly:false,fails:{},
   gq:100,kc:'warrior',ki:0,ka:0,kb:20,kf:{},kg:{},kcc:false,kex:false,kz:0,pi:0,pa2:0,pb2:40,pfN:0,pfM:0,pcc:false,pex:false,pmode:'buy', pa:1,pb:105,pta:1,ptb:6,pf:{},psk:0,psa:0,psb:10, ma:1,mb:30,msk:0,msa:0,msb:10, cos:[]},load('dt_state',{}));
 S.q='';
 function ss(){const o=Object.assign({},S);delete o.q;save('dt_state',o)}
@@ -358,7 +358,8 @@ function rTiles(){const q=norm(S.q);
   let h='';CATS.forEach(([c,cn])=>{const g=L.filter(i=>i.c===c);if(!g.length)return;h+=`<div class="grp">${cn}</div>`;
     g.forEach(i=>{h+=`<div class="it ${S.sel===i.id?'on':''}" data-id="${i.id}"><div class="ic ${c==='weapons'||c==='armor'?'tall':''}">${img(i.id)}</div><div><div class="nm" data-nt>${esc(N(i.id))}</div><div class="mt">Nv. ${i.lv} · ${i.r.map(r=>RN[r]).join(', ')} · +${i.max}${i.evo?' · evoluție':''}</div></div></div>`})});
   $('tiles').innerHTML=h||'<div class="empty">Niciun item găsit.</div>'}
-function cSteps(it){const o=[];for(let i=S.from;i<S.to;i++)o.push({idx:i,s:it.s[i],l:`+${i} → +${i+1}`});
+function cSteps(it){if(S.evoOnly&&it.evo)return [{idx:it.s.indexOf(it.evo),s:it.evo,l:'Evoluție',evo:1}];
+  const o=[];for(let i=S.from;i<S.to;i++)o.push({idx:i,s:it.s[i],l:`+${i} → +${i+1}`});
   if(S.evo&&it.evo&&S.to===it.max)o.push({idx:it.s.indexOf(it.evo),s:it.evo,l:'Evoluție',evo:1});return o}
 function rCraft(){
   const it=BYID[S.sel];if(!it)return;
@@ -371,8 +372,8 @@ function rCraft(){
     return h+`<input class="nb" type="number" min="0" data-fi="${r.idx}" value="${r.f>4?r.f:''}" placeholder="5+"></span>`};
   let h=`<div class="panel" data-k="calc" data-w="8" data-title="Calculator">
    <div class="ihead"><div class="big">${img(it.id)}</div><div><h2 data-nt>${esc(N(it.id))}</h2><span class="pill">Nivel ${it.lv}</span><span class="pill">${DATA.cats[it.c]}</span><span class="pill">${it.r.map(r=>RN[r]).join(', ')}</span></div></div>
-   <div class="ctl"><label>De la<select id="cFrom">${lvOpts(0,it.max-1,S.from)}</select></label><label>Până la<select id="cTo">${lvOpts(S.from+1,it.max,S.to)}</select></label>
-   ${it.evo?`<label class="chk"><input type="checkbox" id="cEvo" ${S.evo?'checked':''} ${S.to!==it.max?'disabled':''}> Evoluție → ${esc(evoN)}</label>`:''}
+   <div class="ctl"><label>De la<select id="cFrom" ${S.evoOnly?'disabled':''}>${lvOpts(0,it.max-1,S.from)}</select></label><label>Până la<select id="cTo" ${S.evoOnly?'disabled':''}>${lvOpts(S.from+1,it.max,S.to)}</select></label>
+   ${it.evo?`${S.evoOnly?'':`<label class="chk"><input type="checkbox" id="cEvo" ${S.evo?'checked':''} ${S.to!==it.max?'disabled':''}> Evoluție → ${esc(evoN)}</label>`}<label class="chk"><input type="checkbox" id="cEvoOnly" ${S.evoOnly?'checked':''}> Doar evoluția</label>`:''}
    <span style="flex:1"></span><button class="btn" data-add="craft">+ Planificator</button></div>
    ${kpis(y,m,`<div class="kpi"><div class="k">Eșecuri luate în calcul</div><div class="v">${nf}</div><div class="h">șansă din prima: ${(ch*100).toLocaleString(LOC,{maximumFractionDigits:ch<.01?3:1})}%</div></div>`)}
    <div class="scen">Scenariu rapid (toți pașii nesiguri):${[0,1,2,3,4].map(k=>`<button class="tab" data-all="${k}">${k===0?'Fără eșec':k+' eșec'+(k>1?'uri':'')}</button>`).join('')}</div>
@@ -382,7 +383,7 @@ function rCraft(){
    <p class="note"><b>Cum se calculează:</b> la fiecare eșec plătești din nou yang-ul și materialele pasului, iar itemul rămâne la nivelul la care era. <b>Pity:</b> wiki-ul Verzum nu dă un pity (reușită garantată) pentru fierar, de aceea alegi tu câte eșecuri să iei în calcul. Pity există doar la tipul petului (vezi calculatorul Pet).</p>
    </div><div class="panel" data-k="mats" data-w="8"><div class="ph">Materiale necesare</div>${matTable(m)}</div>`;
   mount('crafting',h);
-  CUR={t:N(it.id),s:`+${S.from} → +${S.to}${S.evo?' + evoluție':''}${nf?` · ${nf} eșecuri`:''}`,ic:it.id,y,m};
+  CUR={t:N(it.id),s:`${S.evoOnly?`Evoluție → ${evoN}`:`+${S.from} → +${S.to}${S.evo?' + evoluție':''}`}${nf?` · ${nf} eșecuri`:''}`,ic:it.id,y,m};
 }
 
 /* ============ GAYA ============ */
@@ -523,7 +524,7 @@ window.addEventListener('hashchange',()=>{route();scrollTo(0,0)});
 document.addEventListener('click',e=>{const t=e.target.closest('[data-cls],[data-cat],[data-id],[data-f],[data-all],[data-add],[data-del],[data-pf],[data-sk],[data-cos],[data-cosall],#planClr,#planCopy,#pcopy,#pimp,#pclr');if(!t)return;const d=t.dataset;
   if(d.cls){S.cls=d.cls;rFilters();rTiles()}
   else if(d.cat){S.cat=d.cat;rFilters();rTiles()}
-  else if(d.id){const it=BYID[d.id];if(S.sel!==it.id){S.sel=it.id;S.from=0;S.to=it.max;S.evo=false;S.fails={}}rTiles();rCraft();if(innerWidth<900){const c=document.querySelector('#v-crafting .cell[data-k=calc]');c&&c.scrollIntoView({behavior:'smooth'})}}
+  else if(d.id){const it=BYID[d.id];if(S.sel!==it.id){S.sel=it.id;S.from=0;S.to=it.max;S.evo=false;S.evoOnly=false;S.fails={}}rTiles();rCraft();if(innerWidth<900){const c=document.querySelector('#v-crafting .cell[data-k=calc]');c&&c.scrollIntoView({behavior:'smooth'})}}
   else if(d.f!=null){S.fails[d.f]=+d.fv;rCraft()}
   else if(d.all!=null){const it=BYID[S.sel];cSteps(it).forEach(r=>S.fails[r.idx]=+d.all);rCraft()}
   else if(d.pf!=null){S.pf[d.pf]=+d.fv;rPet()}
@@ -544,7 +545,7 @@ document.addEventListener('input',e=>{const t=e.target;
   if(t.id==='q'){S.q=t.value;rTiles()}
   else if(t.dataset.fi!=null&&t.value!==''){S.fails[t.dataset.fi]=Math.max(0,parseInt(t.value)||0);const k=t.dataset.fi;rCraft();const n=document.querySelector(`[data-fi="${k}"]`);if(n){n.focus();try{n.setSelectionRange(9,9)}catch(_){}}ss()}});
 document.addEventListener('change',e=>{const t=e.target,d=t.dataset,v=+t.value;
-  const map={cFrom:()=>{S.from=v;if(S.to<=v)S.to=v+1},cTo:()=>S.to=v,cEvo:()=>S.evo=t.checked,gq:()=>S.gq=Math.max(1,v|0),pa:()=>S.pa=v,pb:()=>S.pb=v,pta:()=>S.pta=v,ptb:()=>S.ptb=v,ma:()=>S.ma=v,mb:()=>S.mb=v};
+  const map={cFrom:()=>{S.from=v;if(S.to<=v)S.to=v+1},cTo:()=>S.to=v,cEvo:()=>S.evo=t.checked,cEvoOnly:()=>S.evoOnly=t.checked,gq:()=>S.gq=Math.max(1,v|0),pa:()=>S.pa=v,pb:()=>S.pb=v,pta:()=>S.pta=v,ptb:()=>S.ptb=v,ma:()=>S.ma=v,mb:()=>S.mb=v};
   if(map[t.id]){map[t.id]();rerender();ss()}
   else if(d.sa){if(d.sa==='pet'){S.psa=v;if(S.psb<=v)S.psb=v+1}else{S.msa=v;if(S.msb<=v)S.msb=v+1}rerender();ss()}
   else if(d.sb){if(d.sb==='pet')S.psb=v;else S.msb=v;rerender();ss()}
@@ -722,7 +723,7 @@ const TRL=[
 ['Arme','Weapons','Fegyverek'],['Armură','Armour','Páncél'],['Coif','Helmet','Sisak'],['Scut','Shield','Pajzs'],['Cercei','Earrings','Fülbevaló'],['Brățară','Bracelet','Karkötő'],['Colier','Necklace','Nyaklánc'],['Încălțăminte','Shoes','Cipő'],['Curele','Belts','Övek'],['Talisman','Talisman','Talizmán'],
 ['De la','From','Ettől'],['Până la','To','Eddig'],['+ Planificator','+ Planner','+ Tervező'],['Valoare materiale','Materials value','Anyagok értéke'],['Cost total','Total cost','Teljes költség'],['Eșecuri luate în calcul','Fails counted','Számolt kudarcok'],['toate au preț','all priced','mind árazva'],['yang + materiale','yang + materials','yang + anyagok'],
 ['Scenariu rapid (toți pașii nesiguri):','Quick scenario (all uncertain steps):','Gyors forgatókönyv (minden bizonytalan lépés):'],['Fără eșec','No fails','Nincs kudarc'],['1 eșec','1 fail','1 kudarc'],
-['Pas','Step','Lépés'],['Șansă','Chance','Esély'],['Materiale / încercare','Materials / try','Anyag / próba'],['Eșecuri','Fails','Kudarcok'],['Cost pas','Step cost','Lépés költsége'],['sigur','safe','biztos'],['Evoluție','Evolution','Evolúció'],['doar yang','yang only','csak yang'],
+['Pas','Step','Lépés'],['Șansă','Chance','Esély'],['Materiale / încercare','Materials / try','Anyag / próba'],['Eșecuri','Fails','Kudarcok'],['Cost pas','Step cost','Lépés költsége'],['sigur','safe','biztos'],['Evoluție','Evolution','Evolúció'],['Doar evoluția','Evolution only','Csak evolúció'],['doar yang','yang only','csak yang'],
 ['Cum se calculează:','How it works:','Számítás:'],['la fiecare eșec plătești din nou yang-ul și materialele pasului, iar itemul rămâne la nivelul la care era.','each fail costs the step’s yang and materials again, and the item stays at its current level.','minden kudarc újra elviszi a lépés yangját és anyagait, a tárgy pedig a jelenlegi szintjén marad.'],
 ['wiki-ul Verzum nu dă un pity (reușită garantată) pentru fierar, de aceea alegi tu câte eșecuri să iei în calcul. Pity există doar la tipul petului (vezi calculatorul Pet).','the Verzum wiki lists no pity (guaranteed success) for the blacksmith, so you choose how many fails to count. Pity only exists for the pet type (see the Pet calculator).','a Verzum wiki nem ír pityt (garantált sikert) a kovácsnál, ezért te döntöd el, hány kudarccal számolsz. Pity csak a pet típusánál van (lásd a Pet kalkulátort).'],
 ['Materiale necesare','Required materials','Szükséges anyagok'],['Material','Material','Anyag'],['Cant.','Qty','Menny.'],['Preț/buc','Price/pc','Ár/db'],['Preț / buc','Price / pc','Ár / db'],['Total','Total','Összesen'],['Total materiale','Materials total','Anyagok összesen'],['fără preț','no price','nincs ár'],['Nu sunt necesare materiale.','No materials needed.','Nem kell anyag.'],['Niciun item găsit.','No items found.','Nincs találat.'],
